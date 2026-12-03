@@ -123,13 +123,20 @@ approvals.rs` to find out what "normal" means. Read directly this pass.
 - **Why this matters for lawkeeper specifically:** confirms and sharpens
   2026-11-05's own closing recommendation (treat Codex's `ask`-adjacent
   behavior as *more* permissive than Claude Code's, not equivalent) —
-  a hook that declines to decide under Codex does not get the conservative
-  treatment lawkeeper's own `gate_pretooluse.py` gives an unparseable or
-  misclassified call (fail to ASK, per the 2026-10-29 entry already on
-  record); it can resolve all the way to an automatic approval with no
-  human ever consulted, depending on session configuration. Worth a loud
-  comment in any future Codex adapter, as 2026-11-05 already recommended —
-  this pass supplies the concrete mechanism that recommendation was missing.
+  a hook that declines to decide under Codex does not get either of the
+  conservative treatments lawkeeper's own `gate_pretooluse.py` gives a
+  failure (correction from this PR's own review, caught against source:
+  the gate's two tiers are not interchangeable — unparseable stdin JSON
+  fails **open**, `return 0`, no verdict at all, per
+  `scripts/gate_pretooluse.py:452–454` and
+  `tests/test_gate_pretooluse.py`'s `test_malformed_stdin_fails_open_not_closed`;
+  only a *parsed* call that then raises inside `decide()` fails to **ask**,
+  per the 2026-10-29 entry already on record). Codex's `None` fold is
+  closer to the first case than the second: it can resolve all the way to
+  an automatic approval with no human ever consulted, depending on session
+  configuration. Worth a loud comment in any future Codex adapter, as
+  2026-11-05 already recommended — this pass supplies the concrete
+  mechanism that recommendation was missing.
 - **Verdict: re-check item closed, adopt-the-finding, not a dependency.**
 
 ---
@@ -233,23 +240,41 @@ question "is there always a hook-style extension point" with a clean "no."
   Managed Agents' `auto` policy is the first entry in this research base
   where the three-way outcome exists but the decision logic is **entirely
   the vendor's**, not something the customer can author, read, or test
-  against. This is directly relevant to `EXECUTOR_CONTRACT.md`'s own
-  "assume the next harness might not have a hook point at all" caution —
-  here the caution sharpens to "and even when it has permission tiers
-  shaped like deny/ask/allow, it might have no PreToolUse-equivalent at
-  all, with the decision made somewhere lawkeeper can never reach or audit."
-  A `PreToolUse`-style gate is structurally impossible to add to a Managed
-  Agents session the way it is added to a Claude Code one; `always_ask`
-  with a human reviewing every blocking event is the closest available
-  substitute for "lawkeeper's own guard logic runs before the call," and
-  even that is a human decision, not a scriptable one.
+  against. **Correction, caught against the actual file by this PR's own
+  review:** an earlier draft of this entry attributed a quoted "assume the
+  next harness might not have a hook point at all" caution to
+  `docs/EXECUTOR_CONTRACT.md`. Re-read directly: that document defines the
+  `Task`/`ExecutorResult` interface and the subprocess/OpenAI-compatible
+  executor backends — it contains no such caution, quoted or paraphrased,
+  anywhere. The point below is this pass's own new inference from Managed
+  Agents' docs, not an existing constraint that document already states,
+  and is presented that way rather than attributed to it.
+- **The new inference, stated as this pass's own, not `EXECUTOR_CONTRACT.md`'s:**
+  if lawkeeper's harness-adapter ambitions ever extend to a product like
+  this one, "does the target harness have a pluggable hook point at all"
+  is a real, distinct question from "does it have a deny/ask/allow-shaped
+  permission model" — Managed Agents has the second without the first.
+  **A caveat this PR's own review also surfaced, checked directly against
+  the same docs section quoted above (`#respond-to-confirmation-requests`):**
+  the `always_ask` confirmation flow is a plain API call —
+  `user.tool_confirmation` with `result: "allow"|"deny"` — and nothing in
+  the docs requires that call to come from an actual human. A client-side
+  adapter could receive every blocking `agent.tool_use`/`agent.mcp_tool_use`
+  event, run `gate_pretooluse.py`-equivalent logic against it locally, and
+  send the confirmation itself — escalating only the genuinely uncertain
+  cases to a person. That is a real, scriptable integration path this
+  entry's earlier framing ("even that is a human decision, not a
+  scriptable one") discounted too quickly. What it still cannot do is
+  reach `auto`'s own server-side evaluation or its denials, which the
+  client-visible confirmation API never touches at all.
 - **Verdict: not-applicable as a dependency (nothing to depend on — this is
   a hosted product's own policy surface, not a library); adopt-the-finding
-  as a documented limit on `EXECUTOR_CONTRACT.md`'s harness-adapter
-  ambitions** — a future adapter for this specific product could not reuse
-  `gate_pretooluse.py`'s logic at all; the only lever is choosing
-  `always_ask` and routing every blocking event to a human, with no
-  mechanical pre-check possible before that.
+  with the caveat above** — a future adapter for this product could not
+  reuse `gate_pretooluse.py`'s logic against `auto`'s own opaque
+  evaluation, but *could* wire it to the `always_ask` confirmation API as
+  a local pre-filter, escalating to a human only what it can't classify
+  itself; that path does not exist for `auto`'s server-side deny/allow at
+  all.
 
 ---
 
@@ -325,6 +350,89 @@ unaddressed for a full pass with no note explaining why, the same pattern
   research prototype with an evaluation harness bound to specific agent
   frameworks (AgentDojo-style setups), not something lawkeeper's Python
   git-hook tooling would integrate directly.
+
+---
+
+## 6. AgentAssay — stochastic regression testing and agent-specific mutation operators, relevant to Law 18
+
+**Correction, caught by this PR's own review:** an earlier draft of this
+doc named AgentAssay in its opening summary as a directly-read finding but
+never actually included its write-up — a real gap between what the
+summary claimed and what the body delivered, not a wording issue. Filed
+here properly rather than quietly patched into the summary's framing.
+
+- **Source:** Varun Pratap Bhardwaj, "AgentAssay: Token-Efficient Regression
+  Testing for Non-Deterministic AI Agent Workflows Technical Report,"
+  arXiv:2603.02601, published 2026-03-03. Read via the Hugging Face papers
+  connector (`hf://papers/2603.02601/paper.md`, arXiv's own HTML-converted
+  text, confirmed by its own "URL Source" header). Sections 1 (introduction),
+  2 (related work), 3 (stochastic test semantics), 4 (agent coverage
+  metrics), and the start of 5 (agent mutation testing, through the four
+  prompt-mutation operators) read in full across sequential reads, roughly
+  60,000 characters. **Not read:** the remainder of Section 5, Section 6
+  (metamorphic relations/CI gates), Section 7 (token-efficient testing),
+  Sections 8–11 (implementation, experiments, discussion, conclusion), and
+  the appendices.
+- **License:** the paper carries arXiv's standard perpetual non-exclusive
+  license (not a software license); its own public code/artifact
+  repository, if one exists, was not located or checked this pass.
+- **What it actually is, relevant to lawkeeper's Law 18 (theory cards,
+  trust levels T0–T5, mutation testing/oracle independence):** AgentAssay
+  replaces binary pass/fail test verdicts with a three-valued **Pass /
+  Fail / Inconclusive** semantics backed by confidence intervals (Wilson
+  score) and sequential analysis (an SPRT adaptation), specifically to
+  handle agent non-determinism (the same prompt/tools/model can produce
+  divergent traces across runs). It frames the oracle problem for agents —
+  "there is often no single 'correct' output, only a distribution of
+  acceptable behaviors" — as addressed through three named mechanisms,
+  quoted directly: "behavioral contracts (AgentAssert), metamorphic
+  relations, and statistical regression baselines." Separately, it defines
+  **agent mutation testing**: four classes of mutation operators
+  (`M_prompt`, `M_tool`, `M_model`, `M_context`) that inject faults into an
+  agent's prompt, tool configuration, model selection, or context window —
+  explicitly analogous to classical mutation testing's statement-
+  deletion/operator-replacement mutants, but targeting "agent source"
+  artifacts instead of code. The four prompt-mutation operators read in
+  full: synonym substitution, instruction reordering, noise injection, and
+  instruction dropout.
+- **Why this is relevant, not just adjacent:** lawkeeper's own Law 18
+  mutation-testing work (`mutmut`, per `docs/SESSION_HANDOFF_2026-11-07.md`)
+  mutates lawkeeper's *own* Python source — AgentAssay's problem is
+  structurally different (mutating the *agent being tested's* prompt/tools/
+  model/context, not the test harness's own code) but the underlying
+  question — "does the test suite actually detect an injected fault, and
+  what counts as a kill when the thing under test is stochastic" — is the
+  same oracle-independence question Law 18's theory cards exist to answer
+  for lawkeeper's own tests. The paper's own related-work section names a
+  real gap this pass did not independently verify but is worth logging:
+  it describes a prior tool, `agentrial`, as lacking "a formal theoretical
+  foundation: no stochastic test semantics with provable guarantees, no
+  coverage metrics, no mutation testing, no metamorphic relations, no
+  composition theory, no SPRT for efficient testing, and no published
+  paper" — a comparison this pass has not independently checked against
+  `agentrial`'s own source, so it is reported as AgentAssay's own claim
+  about a competing tool, not independently confirmed.
+- **One concrete, scoped idea worth logging, not building now:** AgentAssay's
+  three-valued verdict (Pass/Fail/**Inconclusive**, not just Pass/Fail) is
+  a cleaner formalization of a case lawkeeper's own theory-card trust
+  levels (T0–T5) already gesture at informally — a test that ran but
+  didn't produce enough evidence either way is a different state from a
+  test that failed, and conflating them (forcing a binary verdict when the
+  honest answer is "need more trials") is exactly the gap AgentAssay's
+  verdict function is built to close. Whether lawkeeper's own trust-level
+  scale should formally adopt a distinct "inconclusive" state (as opposed
+  to treating low-trust/low-evidence results as a weak form of "pass") is
+  a real, scoped question for `docs/falcon-session-archive/
+  RECOVERED-PROMPT-20260825_195647_45b23d.md`'s epistemic-gate design or a
+  future Law 18 revision — not something to decide from one paper read.
+- **Verdict: adopt-the-distinction (three-valued stochastic verdicts, and
+  the four-class agent-mutation-operator taxonomy, as citable prior art for
+  any future Law 18 extension that has to reason about non-deterministic
+  agent behavior rather than deterministic code) — not a dependency.**
+  AgentAssay's own implementation (Section 8, not read this pass) is
+  bound to a specific evaluation harness (5 models, 3 scenarios, $227 of
+  API calls) that has no direct bearing on lawkeeper's own Python
+  mutation-testing tooling.
 
 ---
 
