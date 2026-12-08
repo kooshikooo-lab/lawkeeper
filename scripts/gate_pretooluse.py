@@ -55,6 +55,18 @@ obscure quoting can also evade it. This is a defense-in-depth layer,
 not a sandbox -- exactly the caveat given when this build was proposed,
 now backed by a characterization test rather than left as prose alone.
 
+SUBAGENT BOUNDARY (docs/RESEARCH_EXTERNAL_SCAN_2026-11-26.md section 3,
+read from anthropics/claude-code#43772 and #45427, both closed by a bot
+without a maintainer reply): Claude Code subagents started through the
+`Agent` tool with `mode: "bypassPermissions"` were reported to run Bash
+commands WITHOUT this PreToolUse hook firing at all, so this gate may never
+see them. The mechanism is unconfirmed (Claude Code is closed source) and
+which subagent modes are affected is only as certain as that report. This
+is a coverage gap in WHEN the hook runs, more severe than the parsing
+limits above: do not rely on this gate for a session that dispatches
+subagents in that mode; GitHub branch protection on the canonical branches
+is the backstop that still holds.
+
 Failure handling, deliberately asymmetric:
 - Can't even parse the stdin JSON (this hook is broken) -> fail OPEN
   (exit 0, no verdict), matching this repo's existing convention
