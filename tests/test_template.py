@@ -127,6 +127,31 @@ class TestTemplateSync:
             self._check(f"scripts/git-hooks/{h}", f"scripts/git-hooks/{h}")
 
 
+class TestEveryTemplateScriptMatchesItsTwin:
+    """Found 2026-12-08: gate_pretooluse.py, install_hooks.py and
+    validate_imports.py had drifted from their template copies because the
+    sync tests above were written one script at a time and these three had
+    none -- so `lawkeeper init` shipped a stale gate. This walks the template
+    instead of a hand-kept list: any script that has a twin under scripts/
+    must be identical, and a script with no twin must be named here."""
+
+    # Template scripts that intentionally have no scripts/ twin (none today).
+    _NO_TWIN_OK: set = set()
+
+    def test_every_template_script_equals_its_twin(self):
+        drifted, orphans = [], []
+        for tpl in sorted((TEMPLATE / "scripts").glob("*.py")):
+            twin = ROOT / "scripts" / tpl.name
+            if not twin.exists():
+                if tpl.name not in self._NO_TWIN_OK:
+                    orphans.append(tpl.name)
+                continue
+            if _read(twin) != _read(tpl):
+                drifted.append(tpl.name)
+        assert not drifted, f"template scripts drifted from scripts/: {drifted}"
+        assert not orphans, f"template scripts with no scripts/ twin: {orphans}"
+
+
 class TestTemplateCompleteness:
     """The template must contain the full starter kit."""
 
